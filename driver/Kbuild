@@ -1,0 +1,4 @@
+obj-m := vf_pcie.o
+vf_pcie-y := vf_pcie_main.o vf_pcie_dma.o vf_pcie_chrdev.o
+
+ccflags-y := -I$(src)/../hw -I$(src)/../include/uapi

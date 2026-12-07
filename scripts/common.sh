@@ -1,0 +1,13 @@
+# Sourced by other scripts. Defines repo-relative paths.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+QEMU_DIR="${QEMU_DIR:-$ROOT/third_party/qemu}"
+QEMU_REF="${QEMU_REF:-v10.2.4}"
+QEMU_URL="${QEMU_URL:-https://gitlab.com/qemu-project/qemu.git}"
+VM_DIR="${VM_DIR:-$ROOT/vm}"
+
+# Re-exec the calling script inside the flake dev shell unless already in one.
+ensure_nix_shell() {
+	if [[ -z "${IN_NIX_SHELL:-}" ]] && command -v nix >/dev/null; then
+		exec nix develop "$ROOT" --command "$0" "$@"
+	fi
+}

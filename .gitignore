@@ -1,0 +1,23 @@
+# External trees and large artifacts
+/third_party/
+/vm/
+
+# nix / direnv
+/.direnv/
+result
+result-*
+
+# Kernel module build
+*.o
+*.ko
+*.mod
+*.mod.c
+.*.cmd
+.*.d
+Module.symvers
+modules.order
+.tmp_versions/
+
+# Userspace tools
+/tools/vf_user_app
+/tools/vf_test_unbind
