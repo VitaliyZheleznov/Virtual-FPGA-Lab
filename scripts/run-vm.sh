@@ -5,10 +5,14 @@
 #   --iso          boot the live ISO ($ISO) instead of the disk image
 #   --no-disk      no disk and no ISO (empty machine)
 #   --no-vf        do not add the vf-pcie device
+#   --no-share     do not export the repo to the guest over virtio-9p
 #   --system-qemu  use qemu-system-x86_64 from PATH instead of our build
 #   --gdb          wait for gdb on :1234 (-s -S)
 #
-# Environment: DISK, ISO, MEM (MiB), SMP, QEMU
+# The repo is exported as 9p mount_tag "lab" (mount it at /mnt/lab in the
+# guest) and guest sshd is forwarded to 127.0.0.1:$SSH_PORT. See README.
+#
+# Environment: DISK, ISO, MEM (MiB), SMP, QEMU, SSH_PORT
 #
 # Examples:
 #   scripts/run-vm.sh
@@ -23,12 +27,13 @@ MEM="${MEM:-1024}"
 SMP="${SMP:-2}"
 QEMU="${QEMU:-$QEMU_DIR/build/qemu-system-x86_64}"
 
-boot=disk vf=1 gdb=0
+boot=disk vf=1 gdb=0 share=1
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--iso) boot=iso ;;
 	--no-disk) boot=none ;;
 	--no-vf) vf=0 ;;
+	--no-share) share=0 ;;
 	--system-qemu) QEMU=qemu-system-x86_64 ;;
 	--gdb) gdb=1 ;;
 	--) shift; break ;;
@@ -44,7 +49,7 @@ args=(
 	-cpu host
 	-smp "$SMP"
 	-m "$MEM"
-	-nic user
+	-nic "user,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22"
 	-display none
 	-serial mon:stdio
 )
@@ -56,6 +61,7 @@ none) ;;
 esac
 
 ((vf)) && args+=(-device vf-pcie)
+((share)) && args+=(-virtfs "local,path=$ROOT,mount_tag=lab,security_model=none,id=lab")
 ((gdb)) && args+=(-s -S)
 
 exec "$QEMU" "${args[@]}" "$@"

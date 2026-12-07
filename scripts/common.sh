@@ -11,3 +11,7 @@ ensure_nix_shell() {
 		exec nix develop "$ROOT" --command "$0" "$@"
 	fi
 }
+
+# Guest access (see scripts/run-vm.sh, scripts/vm-ssh.sh)
+SSH_PORT="${SSH_PORT:-2222}"
+GUEST_LAB="${GUEST_LAB:-/mnt/lab}"
