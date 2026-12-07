@@ -3,12 +3,15 @@
 #include "hw/pci/msi.h"
 #include "hw/pci/pci.h"
 #include "hw/pci/pci_device.h"
+#include "hw/resettable.h"
+#include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "qemu/main-loop.h"
 #include "qemu/module.h"
 #include "qom/object.h"
 
 #include "vf_pcie_hw.h"
+#include "vf_rtl_bridge.h"
 
 #define TYPE_VF_PCIE "vf-pcie"
 
@@ -19,7 +22,7 @@ struct VfPcieState {
 
   MemoryRegion mmio;
 
-  uint32_t scratch;
+  VfRtl *rtl;
 
   uint64_t ring_base;
   uint32_t ring_size;
@@ -165,10 +168,10 @@ static uint64_t vf_mmio_read(void *opaque, hwaddr addr, unsigned size) {
 
   switch (addr) {
   case VF_REG_VERSION:
-    return VF_HW_VERSION;
+    return vf_rtl_read(s->rtl, VF_REG_VERSION);
 
   case VF_REG_SCRATCH:
-    return s->scratch;
+    return vf_rtl_read(s->rtl, VF_REG_SCRATCH);
 
   case VF_REG_RING_HEAD:
     return s->ring_head;
@@ -190,7 +193,7 @@ static void vf_mmio_write(void *opaque, hwaddr addr, uint64_t value,
 
   switch (addr) {
   case VF_REG_SCRATCH:
-    s->scratch = (uint32_t)value;
+    vf_rtl_write(s->rtl, VF_REG_SCRATCH, (uint32_t)value);
     break;
 
   case VF_REG_RING_BASE_LO:
@@ -253,10 +256,19 @@ static const MemoryRegionOps vf_mmio_ops = {
 static void vf_realize(PCIDevice *pdev, Error **errp) {
   VfPcieState *s = VF_PCIE(pdev);
 
+  s->rtl = vf_rtl_create();
+
+  if (!s->rtl) {
+    error_setg(errp, "vf-pcie: failed to create RTL model");
+    return;
+  }
+
   memory_region_init_io(&s->mmio, OBJECT(s), &vf_mmio_ops, s, "vf-pcie-mmio",
                         VF_BAR_SIZE);
 
   if (msi_init(pdev, 0, 1, true, false, errp)) {
+    vf_rtl_destroy(s->rtl);
+    s->rtl = NULL;
     return;
   }
 
@@ -271,10 +283,25 @@ static void vf_exit(PCIDevice *pdev) {
   VfPcieState *s = VF_PCIE(pdev);
   qemu_bh_delete(s->dma_bh);
   msi_uninit(pdev);
+
+  vf_rtl_destroy(s->rtl);
+  s->rtl = NULL;
+}
+
+/* Device reset (system_reset, guest reboot, FLR): bring RTL and DMA to
+ * their power-on state, like asserting rst_n on real hardware. */
+static void vf_reset_hold(Object *obj, ResetType type) {
+  VfPcieState *s = VF_PCIE(obj);
+
+  vf_reset_dma(s);
+  vf_rtl_reset(s->rtl);
 }
 
 static void vf_class_init(ObjectClass *klass, const void *data) {
   PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+  ResettableClass *rc = RESETTABLE_CLASS(klass);
+
+  rc->phases.hold = vf_reset_hold;
 
   k->realize = vf_realize;
   k->exit = vf_exit;

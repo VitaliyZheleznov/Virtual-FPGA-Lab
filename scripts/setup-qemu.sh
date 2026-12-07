@@ -11,9 +11,10 @@ misc="$QEMU_DIR/hw/misc"
 # Symlink (not copy) so edits in hw/ are picked up by the next ninja run.
 ln -sfn "$(realpath --relative-to="$misc" "$ROOT/hw/qemu/vf-pcie.c")" "$misc/vf-pcie.c"
 ln -sfn "$(realpath --relative-to="$misc" "$ROOT/hw/vf_pcie_hw.h")" "$misc/vf_pcie_hw.h"
+ln -sfn "$(realpath --relative-to="$misc" "$ROOT/hw/rtl_bridge/vf_rtl_bridge.h")" "$misc/vf_rtl_bridge.h"
 
 exclude="$QEMU_DIR/.git/info/exclude"
-for f in hw/misc/vf-pcie.c hw/misc/vf_pcie_hw.h; do
+for f in hw/misc/vf-pcie.c hw/misc/vf_pcie_hw.h hw/misc/vf_rtl_bridge.h; do
 	grep -qxF "/$f" "$exclude" || echo "/$f" >>"$exclude"
 done
 

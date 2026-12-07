@@ -8,6 +8,8 @@ hw/
   vf_pcie_hw.h          hardware contract: registers, bits, descriptor layout
   qemu/vf-pcie.c        QEMU device model (symlinked into the QEMU tree)
   qemu/meson.build.patch
+  rtl_bridge/           C API over the Verilated RTL model (libvf_rtl.so)
+rtl/                    SystemVerilog sources and testbenches
 driver/                 Linux PCI driver (vf_pcie.ko)
 include/uapi/           ioctl ABI shared by driver and userspace
 tools/                  userspace test programs
@@ -15,18 +17,39 @@ scripts/                QEMU setup/build and VM launch
 docs/                   register map and notes
 third_party/qemu/       QEMU checkout (not tracked, created by setup-qemu.sh)
 vm/{images,iso}/        guest disk images and ISOs (not tracked)
+build/                  RTL/Verilator build outputs (not tracked)
 flake.nix, .envrc       nix dev shell (direnv: `direnv allow`)
 ```
 
 ## QEMU
 
 ```sh
-scripts/build-qemu.sh   # clones QEMU v10.2.4 if needed, links vf-pcie, builds
+scripts/build-qemu.sh   # builds libvf_rtl.so, clones QEMU v10.2.4 if needed,
+                        # links vf-pcie into it, builds
 ```
 
-The script enters `nix develop` automatically. `hw/qemu/vf-pcie.c` and
-`hw/vf_pcie_hw.h` are symlinked into `third_party/qemu/hw/misc/`, so edit them
-in this repo and rerun the script (or `ninja -C third_party/qemu/build`).
+The script enters `nix develop` automatically. `hw/qemu/vf-pcie.c`,
+`hw/vf_pcie_hw.h` and `hw/rtl_bridge/vf_rtl_bridge.h` are symlinked into
+`third_party/qemu/hw/misc/`, so edit them in this repo.
+
+## RTL
+
+Registers of the vf-pcie device are implemented in `rtl/vf_regs.sv`. Verilator
+turns it into C++, which together with `hw/rtl_bridge/vf_rtl_bridge.cpp` is
+built into `build/rtl-qemu/libvf_rtl.so`; QEMU's vf-pcie links against it.
+
+```sh
+scripts/build-rtl.sh    # verilate rtl/ + build libvf_rtl.so
+scripts/test-rtl.sh     # lint, SV testbench, bridge test against libvf_rtl.so
+```
+
+What to rebuild after a change:
+
+| Changed                                   | Run                                   |
+|-------------------------------------------|---------------------------------------|
+| `rtl/*.sv`, `hw/rtl_bridge/*.cpp`         | `scripts/build-rtl.sh`, restart VM    |
+| `hw/qemu/vf-pcie.c`, `vf_rtl_bridge.h`    | `scripts/build-qemu.sh`, restart VM   |
+| `hw/vf_pcie_hw.h`                         | `scripts/build-qemu.sh`, rebuild driver |
 
 ## VM
 

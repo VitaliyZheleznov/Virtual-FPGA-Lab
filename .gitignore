@@ -1,6 +1,7 @@
 # External trees and large artifacts
 /third_party/
 /vm/
+/build/
 
 # nix / direnv
 /.direnv/

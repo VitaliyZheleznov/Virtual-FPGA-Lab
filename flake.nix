@@ -22,6 +22,7 @@
           gnumake
           git
           ccache
+          verilator
 
           # debugging
           gdb
