@@ -1,5 +1,7 @@
-
 module tb_vf_regs;
+
+    timeunit 1ns;
+    timeprecision 1ps;
 
     logic clk = 0;
     logic rst_n = 0;

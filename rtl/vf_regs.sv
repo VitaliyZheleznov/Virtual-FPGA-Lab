@@ -11,6 +11,9 @@ module vf_regs (
     output logic        ready
 );
 
+    timeunit 1ns;
+    timeprecision 1ps;
+
     localparam logic [11:0] REG_VERSION = 12'h000;
     localparam logic [11:0] REG_SCRATCH = 12'h004;
 

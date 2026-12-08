@@ -21,9 +21,12 @@ VERILATOR_ROOT="$(verilator --getenv VERILATOR_ROOT)"
 rm -f "$BUILD_DIR"/Vvf_regs*
 
 verilator --cc \
-    --top-module vf_regs \
+    --top-module vf_rtl_top \
     --Mdir "$BUILD_DIR" \
-    rtl/vf_regs.sv
+    rtl/vf_regs.sv \
+    rtl/vf_dma_fetch.sv \
+    rtl/vf_dma_execute.sv \
+    rtl/vf_rtl_top.sv
 
 # The SONAME makes QEMU record "libvf_rtl.so" (found via the RUNPATH meson
 # adds) instead of an absolute path, so the tree can be moved.
@@ -33,7 +36,7 @@ g++ -std=c++17 -O2 -fPIC -shared -pthread \
     -I"$VERILATOR_ROOT/include" \
     -I"$VERILATOR_ROOT/include/vltstd" \
     hw/rtl_bridge/vf_rtl_bridge.cpp \
-    "$BUILD_DIR"/Vvf_regs*.cpp \
+    "$BUILD_DIR"/Vvf_rtl_top*.cpp \
     "$VERILATOR_ROOT/include/verilated.cpp" \
     "$VERILATOR_ROOT/include/verilated_threads.cpp" \
     -o "$BUILD_DIR/libvf_rtl.so"
