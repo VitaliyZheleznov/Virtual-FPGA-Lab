@@ -59,12 +59,11 @@ static int vf_probe(struct pci_dev *pdev, const struct pci_device_id *id)
     if (ret)
         goto err_queues;
 
-    dev_info(&vf->pdev->dev, "Test");
     ret = pci_alloc_irq_vectors(pdev, VF_NUM_IRQ_VECTORS,
                                 VF_NUM_IRQ_VECTORS, PCI_IRQ_MSIX);
     if (ret < 0)
         goto err_queues;
-    dev_info(&vf->pdev->dev, "Test");
+
     for (i = 0; i < VF_NUM_IRQ_VECTORS; ++i) {
         ret = request_irq(pci_irq_vector(pdev, i), vf_irq_handler, 0,
                           "vf-pcie", vf);
@@ -73,12 +72,10 @@ static int vf_probe(struct pci_dev *pdev, const struct pci_device_id *id)
         vf->irq_registered++;
     }
 
-    dev_info(&vf->pdev->dev, "Test");
     ret = vf_hw_enable(vf);
     if (ret)
         goto err_irqs;
 
-    dev_info(&vf->pdev->dev, "Test");
     ret = vf_chrdev_register(vf);
     if (ret)
         goto err_quiesce;

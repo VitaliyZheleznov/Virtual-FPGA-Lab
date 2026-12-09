@@ -103,6 +103,68 @@ module vf_queue_manager (
         endcase
     end
 
+    // Error indication belongs to the MMIO transaction being accepted.
+    // vf_regs samples this combinational result on the SAME rising edge.
+    always_comb begin
+        cfg_fault = 1'b0;
+        cfg_fault_code = ERR_NONE;
+
+        if (cfg_wr && !clear) begin
+            case (cfg_addr)
+                SQ_BASE_LO, SQ_BASE_HI, CQ_BASE_LO, CQ_BASE_HI: begin
+                    if (enabled_reg[cfg_qid]) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_BUSY;
+                    end
+                end
+                SQ_TAIL: begin
+                    if (!enabled_reg[cfg_qid]) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_DISABLED;
+                    end else if (cfg_wdata[31:6] != 0 ||
+                        {1'b0, cfg_sq_advance} >
+                        (7'd63 - {1'b0, cfg_sq_used})) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_DOORBELL;
+                    end
+                end
+                CQ_HEAD: begin
+                    if (!enabled_reg[cfg_qid]) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_DISABLED;
+                    end else if (cfg_wdata[31:6] != 0 ||
+                                 cfg_cq_advance > cfg_cq_used) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_DOORBELL;
+                    end
+                end
+                CONTROL: begin
+                    if (cfg_wdata[31:1] != 0) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_CONFIG;
+                    end else if (cfg_wdata[0] &&
+                                 !enabled_reg[cfg_qid] &&
+                                 !(sq_base_reg[cfg_qid] != 0 &&
+                                   cq_base_reg[cfg_qid] != 0 &&
+                                   sq_base_reg[cfg_qid][4:0] == 0 &&
+                                   cq_base_reg[cfg_qid][3:0] == 0 &&
+                                   !queue_busy[cfg_qid])) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_CONFIG;
+                    end else if (!cfg_wdata[0] &&
+                                 enabled_reg[cfg_qid] &&
+                                 (queue_busy[cfg_qid] ||
+                                  sq_head_reg[cfg_qid] !=
+                                      sq_tail_reg[cfg_qid])) begin
+                        cfg_fault = 1'b1;
+                        cfg_fault_code = ERR_BUSY;
+                    end
+                end
+                default: ;
+            endcase
+        end
+    end
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             for (int i = 0; i < 2; ++i) begin
@@ -115,8 +177,6 @@ module vf_queue_manager (
                 cq_phase_reg[i] <= 1'b1;
                 enabled_reg[i] <= 1'b0;
             end
-            cfg_fault <= 1'b0;
-            cfg_fault_code <= ERR_NONE;
         end else if (clear) begin
             for (int i = 0; i < 2; ++i) begin
                 sq_base_reg[i] <= '0;
@@ -128,98 +188,40 @@ module vf_queue_manager (
                 cq_phase_reg[i] <= 1'b1;
                 enabled_reg[i] <= 1'b0;
             end
-            cfg_fault <= 1'b0;
-            cfg_fault_code <= ERR_NONE;
         end else begin
-            cfg_fault <= 1'b0;
-            if (cfg_wr) begin
+            // Rejected commands must never change queue state.
+            if (cfg_wr && !cfg_fault) begin
                 case (cfg_addr)
                     SQ_BASE_LO:
-                        if (!enabled_reg[cfg_qid])
-                            sq_base_reg[cfg_qid][31:0] <= cfg_wdata;
-                        else begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_BUSY;
-                        end
+                        sq_base_reg[cfg_qid][31:0] <= cfg_wdata;
                     SQ_BASE_HI:
-                        if (!enabled_reg[cfg_qid])
-                            sq_base_reg[cfg_qid][63:32] <= cfg_wdata;
-                        else begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_BUSY;
-                        end
+                        sq_base_reg[cfg_qid][63:32] <= cfg_wdata;
                     CQ_BASE_LO:
-                        if (!enabled_reg[cfg_qid])
-                            cq_base_reg[cfg_qid][31:0] <= cfg_wdata;
-                        else begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_BUSY;
-                        end
+                        cq_base_reg[cfg_qid][31:0] <= cfg_wdata;
                     CQ_BASE_HI:
-                        if (!enabled_reg[cfg_qid])
-                            cq_base_reg[cfg_qid][63:32] <= cfg_wdata;
-                        else begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_BUSY;
-                        end
+                        cq_base_reg[cfg_qid][63:32] <= cfg_wdata;
                     SQ_TAIL:
-                        if (!enabled_reg[cfg_qid]) begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_DISABLED;
-                        end else if (cfg_wdata[31:6] != 0 ||
-                            {1'b0, cfg_sq_advance} >
-                            (7'd63 - {1'b0, cfg_sq_used})) begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_DOORBELL;
-                        end else
-                            sq_tail_reg[cfg_qid] <= cfg_wdata[5:0];
+                        sq_tail_reg[cfg_qid] <= cfg_wdata[5:0];
                     CQ_HEAD:
-                        if (!enabled_reg[cfg_qid]) begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_DISABLED;
-                        end else if (cfg_wdata[31:6] != 0 ||
-                            cfg_cq_advance > cfg_cq_used) begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_DOORBELL;
-                        end else
-                            cq_head_reg[cfg_qid] <= cfg_wdata[5:0];
-                    CONTROL:
-                        if (cfg_wdata[31:1] != 0) begin
-                            cfg_fault <= 1'b1;
-                            cfg_fault_code <= ERR_CONFIG;
-                        end else if (cfg_wdata[0] &&
-                            !enabled_reg[cfg_qid]) begin
-                            if (sq_base_reg[cfg_qid] != 0 &&
-                                cq_base_reg[cfg_qid] != 0 &&
-                                sq_base_reg[cfg_qid][4:0] == 0 &&
-                                cq_base_reg[cfg_qid][3:0] == 0 &&
-                                !queue_busy[cfg_qid]) begin
-                                enabled_reg[cfg_qid] <= 1'b1;
-                                sq_head_reg[cfg_qid] <= '0;
-                                sq_tail_reg[cfg_qid] <= '0;
-                                cq_head_reg[cfg_qid] <= '0;
-                                cq_tail_reg[cfg_qid] <= '0;
-                                cq_phase_reg[cfg_qid] <= 1'b1;
-                            end else begin
-                                cfg_fault <= 1'b1;
-                                cfg_fault_code <= ERR_CONFIG;
-                            end
+                        cq_head_reg[cfg_qid] <= cfg_wdata[5:0];
+                    CONTROL: begin
+                        if (cfg_wdata[0] && !enabled_reg[cfg_qid]) begin
+                            enabled_reg[cfg_qid] <= 1'b1;
+                            sq_head_reg[cfg_qid] <= '0;
+                            sq_tail_reg[cfg_qid] <= '0;
+                            cq_head_reg[cfg_qid] <= '0;
+                            cq_tail_reg[cfg_qid] <= '0;
+                            cq_phase_reg[cfg_qid] <= 1'b1;
                         end else if (!cfg_wdata[0] &&
-                            enabled_reg[cfg_qid]) begin
-                            if (!queue_busy[cfg_qid] &&
-                                sq_head_reg[cfg_qid] == sq_tail_reg[cfg_qid])
-                                enabled_reg[cfg_qid] <= 1'b0;
-                            else begin
-                                cfg_fault <= 1'b1;
-                                cfg_fault_code <= ERR_BUSY;
-                            end
+                                     enabled_reg[cfg_qid]) begin
+                            enabled_reg[cfg_qid] <= 1'b0;
                         end
+                    end
                     default: ;
                 endcase
             end
 
-            // Software must not modify a queue's pointers concurrently
-            // with an engine update in the same cycle; engine commit wins.
+            // Existing engine update priority is preserved.
             if (sq_consume && sq_available)
                 sq_head_reg[engine_qid] <= sq_head_reg[engine_qid] + 6'd1;
             if (cq_commit && cq_has_space) begin

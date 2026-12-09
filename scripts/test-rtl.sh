@@ -27,6 +27,7 @@ for tb in rtl/tb_*.sv; do
     echo "== $top"
     dir="$ROOT/build/rtl-tb/$top"
     rm -rf "$dir"
+    mkdir -p "$dir"
     verilator --binary --timing --assert --quiet \
         --top-module "$top" \
         --Mdir "$dir" \

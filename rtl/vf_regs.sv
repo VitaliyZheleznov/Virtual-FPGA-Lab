@@ -19,7 +19,22 @@ module vf_regs (
     localparam logic [31:0] CAPABILITIES = 32'h00030602;
     logic enabled_reg, fatal_sticky;
     logic [31:0] scratch_reg, error_status, error_info;
+    logic reset_requested;
+    logic reset_allowed;
+
     assign device_enabled = enabled_reg && !fatal_sticky;
+    assign reset_requested =
+        reg_req &&
+        reg_wr &&
+        reg_addr == 12'h008 &&
+        reg_wdata[1];
+
+    assign reset_allowed =
+        !enabled_reg &&
+        !scheduler_busy;
+
+    assign controller_clear =
+        reset_requested && reset_allowed;
 
     always_comb begin
         reg_rdata = '0;
@@ -39,12 +54,10 @@ module vf_regs (
         if (!rst_n) begin
             enabled_reg <= 1'b0;
             fatal_sticky <= 1'b0;
-            controller_clear <= 1'b0;
             scratch_reg <= 0;
             error_status <= 0;
             error_info <= 0;
         end else begin
-            controller_clear <= 1'b0;
             if (queue_cfg_fault) begin
                 error_status[0] <= 1'b1;
                 error_info <= {28'd0, queue_cfg_fault_code};
@@ -56,12 +69,10 @@ module vf_regs (
             if (reg_req && reg_wr) begin
                 case (reg_addr)
                     12'h008: begin
-                        // RESET requires disabled controller and no in-flight DMA.
-                        if (reg_wdata[1] && !enabled_reg && !scheduler_busy) begin
-                            controller_clear <= 1'b1;
+                        if (reset_requested && reset_allowed) begin
                             fatal_sticky <= 1'b0;
-                            error_status <= 0;
-                            error_info <= 0;
+                            error_status <= 32'd0;
+                            error_info <= 32'd0;
                         end else if (!reg_wdata[1] && !scheduler_busy) begin
                             enabled_reg <= reg_wdata[0];
                         end else begin
