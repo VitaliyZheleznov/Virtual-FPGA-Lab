@@ -15,3 +15,12 @@ ensure_nix_shell() {
 # Guest access (see scripts/run-vm.sh, scripts/vm-ssh.sh)
 SSH_PORT="${SSH_PORT:-2222}"
 GUEST_LAB="${GUEST_LAB:-/mnt/lab}"
+
+# RTL layout convention:
+#   rtl/vf_*.sv               design sources (all of them are passed to Verilator,
+#                             elaboration starts from $RTL_TOP)
+#   rtl/tb_<name>.sv          SystemVerilog testbench, top module tb_<name>
+#   hw/rtl_bridge/test_*.cpp  C++ tests linked against libvf_rtl.so
+RTL_TOP="${RTL_TOP:-vf_rtl_top}"
+RTL_BUILD="$ROOT/build/rtl-qemu"
+rtl_sources() { (cd "$ROOT" && ls rtl/vf_*.sv); }

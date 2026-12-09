@@ -6,7 +6,7 @@ PROGS := vf_user_app vf_test_unbind
 
 all: $(PROGS)
 
-%: %.c ../include/uapi/vf_pcie_uapi.h
+%: %.c ../include/uapi/vf_pcie_ioctl.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $<
 
 clean:

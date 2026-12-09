@@ -1,69 +1,44 @@
 #ifndef VF_RTL_BRIDGE_H
 #define VF_RTL_BRIDGE_H
-
 #include <stdbool.h>
 #include <stdint.h>
-
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef struct VfRtl VfRtl;
 
-/* Callback: read one 32-byte descriptor from guest RAM. */
-typedef int (*vf_rtl_dma_read_fn)(
-    void *opaque,
-    uint64_t guest_addr,
-    uint8_t out[32]
-);
+typedef enum VfDmaType {
+    VF_DMA_SQ_READ = 1,
+    VF_DMA_PAYLOAD_TO_DEVICE = 2,
+    VF_DMA_PAYLOAD_FROM_DEVICE = 3,
+    VF_DMA_CQ_WRITE = 4
+} VfDmaType;
 
-typedef struct VfRtlDmaOp {
+typedef struct VfDmaRequest {
+    VfDmaType type;
+    unsigned queue_id;
     uint64_t host_addr;
     uint32_t device_offset;
     uint32_t length;
-    uint32_t direction;
-    uint32_t request_id;
-} VfRtlDmaOp;
+    uint8_t data[32];
+} VfDmaRequest;
 
-/* Device lifetime and MMIO registers. */
+typedef struct VfDmaBackend {
+    int (*transfer)(void *opaque, VfDmaRequest *req);
+    void (*notify)(void *opaque, unsigned vector);
+} VfDmaBackend;
+
 VfRtl *vf_rtl_create(void);
 void vf_rtl_destroy(VfRtl *rtl);
-
 void vf_rtl_reset(VfRtl *rtl);
-uint32_t vf_rtl_read(VfRtl *rtl, uint32_t addr);
-void vf_rtl_write(VfRtl *rtl, uint32_t addr, uint32_t value);
-
-/* DMA controller lifetime. */
-void vf_rtl_dma_reset(VfRtl *rtl);
-uint32_t vf_rtl_dma_index(VfRtl *rtl);
-int vf_rtl_dma_has_error(VfRtl *rtl);
-
-/*
- * Return values:
- *   1  operation available
- *   0  ring empty
- *  <0  error
- */
-int vf_rtl_dma_next(
-    VfRtl *rtl,
-    uint64_t ring_base,
-    uint32_t ring_tail,
-    vf_rtl_dma_read_fn read_fn,
-    void *opaque,
-    VfRtlDmaOp *op
-);
-
-/* Complete an accepted payload request. */
-int vf_rtl_dma_complete(VfRtl *rtl, bool error);
-
-/*
- * Commit successfully writes
- * DESC_DONE to guest memory.
- */
-int vf_rtl_dma_commit(VfRtl *rtl);
-
+uint32_t vf_rtl_read(VfRtl *rtl, uint32_t offset);
+void vf_rtl_write(VfRtl *rtl, uint32_t offset, uint32_t value);
+int vf_rtl_poll(VfRtl *rtl, const VfDmaBackend *backend, void *opaque,
+                unsigned cycle_budget);
+bool vf_rtl_busy(VfRtl *rtl);
+bool vf_rtl_has_fatal(VfRtl *rtl);
 #ifdef __cplusplus
 }
 #endif
-
 #endif

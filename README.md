@@ -5,16 +5,16 @@ Virtual Lab to study QEMU, PCIe, RTL, Linux-drivers, DMA and UEFI
 
 ```
 hw/
-  vf_pcie_hw.h          hardware contract: registers, bits, descriptor layout
+  vf_pcie_hw.h          hardware ABI: registers, bits, SQE/CQE layout
   qemu/vf-pcie.c        QEMU device model (symlinked into the QEMU tree)
   qemu/meson.build.patch
   rtl_bridge/           C API over the Verilated RTL model (libvf_rtl.so)
-rtl/                    SystemVerilog sources and testbenches
+rtl/                    SystemVerilog: vf_*.sv design, tb_*.sv testbenches
 driver/                 Linux PCI driver (vf_pcie.ko)
 include/uapi/           ioctl ABI shared by driver and userspace
 tools/                  userspace test programs
 scripts/                QEMU setup/build and VM launch
-docs/                   register map and notes
+docs/hardware-spec.md   device behaviour contract (constants: vf_pcie_hw.h)
 third_party/qemu/       QEMU checkout (not tracked, created by setup-qemu.sh)
 vm/{images,iso}/        guest disk images and ISOs (not tracked)
 build/                  RTL/Verilator build outputs (not tracked)
@@ -34,13 +34,23 @@ The script enters `nix develop` automatically. `hw/qemu/vf-pcie.c`,
 
 ## RTL
 
-Registers of the vf-pcie device are implemented in `rtl/vf_regs.sv`. Verilator
-turns it into C++, which together with `hw/rtl_bridge/vf_rtl_bridge.cpp` is
-built into `build/rtl-qemu/libvf_rtl.so`; QEMU's vf-pcie links against it.
+The device controller (registers, SQ/CQ queue manager, DMA scheduler) is
+written in SystemVerilog, top module `vf_rtl_top`. Verilator turns it into
+C++, which together with `hw/rtl_bridge/vf_rtl_bridge.cpp` is built into
+`build/rtl-qemu/libvf_rtl.so`; QEMU's vf-pcie links against it.
+
+File conventions (the scripts discover files by name, no lists to maintain):
+
+| Path                         | Meaning                                         |
+|------------------------------|-------------------------------------------------|
+| `rtl/vf_*.sv`                | design sources, all passed to Verilator         |
+| `rtl/tb_<name>.sv`           | testbench, top module must be `tb_<name>`       |
+| `hw/rtl_bridge/test_*.cpp`   | C++ test linked against `libvf_rtl.so`          |
 
 ```sh
-scripts/build-rtl.sh    # verilate rtl/ + build libvf_rtl.so
-scripts/test-rtl.sh     # lint, SV testbench, bridge test against libvf_rtl.so
+scripts/build-rtl.sh         # verilate rtl/ + build libvf_rtl.so
+scripts/test-rtl.sh          # lint + all testbenches + all bridge tests
+scripts/test-rtl.sh queue    # only tests whose name contains "queue"
 ```
 
 What to rebuild after a change:

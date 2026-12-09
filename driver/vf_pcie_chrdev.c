@@ -1,74 +1,58 @@
 // SPDX-License-Identifier: GPL-2.0
-/* /dev/vf_pcie0 misc character device: open/release/ioctl. */
+/* /dev/vf_pcie0 misc character device: open/release/VF_IOCTL_SUBMIT_BATCH. */
+#include <linux/compat.h>
 #include <linux/fs.h>
 #include <linux/module.h>
+#include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/uaccess.h>
 
 #include "vf_pcie.h"
 
-static bool vf_submit_args_valid(const struct vf_ioctl_submit *req) {
-  return req->length != 0 && req->length <= VF_DEVICE_MEM_SIZE &&
-         req->device_offset <= VF_DEVICE_MEM_SIZE - req->length;
+static int vf_open(struct inode *inode, struct file *file)
+{
+    struct miscdevice *misc = file->private_data;
+    struct vf_device *vf = container_of(misc, struct vf_device, miscdev);
+
+    if (!kref_get_unless_zero(&vf->ref))
+        return -ENODEV;
+    if (READ_ONCE(vf->removing)) {
+        vf_device_put(vf);
+        return -ENODEV;
+    }
+    file->private_data = vf;
+    return 0;
 }
 
-static int vf_open(struct inode *inode, struct file *file) {
-  struct vf_device *vf;
-
-  vf = container_of(file->private_data, struct vf_device, miscdev);
-
-  /*
-   * misc_open() calls us under misc_mtx, and misc_deregister() takes the
-   * same mutex, so vf cannot be released by vf_remove() concurrently.
-   */
-  vf_device_get(vf);
-  file->private_data = vf;
-  pr_info("vf Driver open %s\n", vf->miscdev.name);
-  return 0;
+static int vf_release(struct inode *inode, struct file *file)
+{
+    struct vf_device *vf = file->private_data;
+    vf_device_put(vf);
+    return 0;
 }
 
-static int vf_release(struct inode *inode, struct file *file) {
-  struct vf_device *vf = file->private_data;
-
-  pr_info("vf Driver release %s\n", vf->miscdev.name);
-  vf_device_put(vf);
-  return 0;
-}
-
-static long vf_ioctl(struct file *file, unsigned int cmd, unsigned long arg) {
-  struct vf_device *vf = file->private_data;
-  void __user *uarg = (void __user *)arg;
-
-  switch (cmd) {
-  case VF_IOCTL_SUBMIT: {
-    struct vf_ioctl_submit req;
+static long vf_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+    struct vf_device *vf = file->private_data;
+    struct vf_ioctl_batch *batch;
     int ret;
 
-    if (copy_from_user(&req, uarg, sizeof(req)))
-      return -EFAULT;
+    if (cmd != VF_IOCTL_SUBMIT_BATCH)
+        return -ENOTTY;
+    batch = memdup_user((void __user *)arg, sizeof(*batch));
+    if (IS_ERR(batch))
+        return PTR_ERR(batch);
 
-    if (!vf_submit_args_valid(&req))
-      return -EINVAL;
-
-    if (mutex_lock_interruptible(&vf->submit_lock))
-      return -ERESTARTSYS;
-    if (vf->removing) {
-      mutex_unlock(&vf->submit_lock);
-      return -ENODEV;
-    }
-    ret = vf_submit_one(vf, &req);
+    mutex_lock(&vf->submit_lock);
+    if (READ_ONCE(vf->removing))
+        ret = -ENODEV;
+    else
+        ret = vf_submit_batch(vf, batch);
+    if (!ret && copy_to_user((void __user *)arg, batch, sizeof(*batch)))
+        ret = -EFAULT;
     mutex_unlock(&vf->submit_lock);
-
-    if (ret)
-      return ret;
-
-    if (copy_to_user(uarg, &req, sizeof(req)))
-      return -EFAULT;
-    return 0;
-  }
-
-  default:
-    return -ENOTTY;
-  }
+    kfree(batch);
+    return ret;
 }
 
 static const struct file_operations vf_fops = {
@@ -76,15 +60,22 @@ static const struct file_operations vf_fops = {
     .open = vf_open,
     .release = vf_release,
     .unlocked_ioctl = vf_ioctl,
+#ifdef CONFIG_COMPAT
+    .compat_ioctl = compat_ptr_ioctl,
+#endif
+    .llseek = noop_llseek,
 };
 
-int vf_chrdev_register(struct vf_device *vf) {
-  vf->miscdev.minor = MISC_DYNAMIC_MINOR;
-  vf->miscdev.name = "vf_pcie0";
-  vf->miscdev.fops = &vf_fops;
-  return misc_register(&vf->miscdev);
+int vf_chrdev_register(struct vf_device *vf)
+{
+    vf->miscdev.minor = MISC_DYNAMIC_MINOR;
+    vf->miscdev.name = "vf_pcie0";
+    vf->miscdev.fops = &vf_fops;
+    vf->miscdev.parent = &vf->pdev->dev;
+    return misc_register(&vf->miscdev);
 }
 
-void vf_chrdev_unregister(struct vf_device *vf) {
-  misc_deregister(&vf->miscdev);
+void vf_chrdev_unregister(struct vf_device *vf)
+{
+    misc_deregister(&vf->miscdev);
 }
